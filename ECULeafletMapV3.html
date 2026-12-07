@@ -20,7 +20,6 @@
     }
     .fieldpick select { font-size: 14px; max-width: 160px; }
 
-    /* Building name labels */
     .bldg-label {
       background: transparent; border: 0; box-shadow: none;
       font: bold 11px sans-serif; color: #111; text-align: center;
@@ -29,7 +28,6 @@
     .bldg-label::before { display: none; }
     .hide-labels .bldg-label { display: none; }
 
-    /* Search box */
     #search {
       position: absolute; z-index: 1000; top: 10px; left: 50%;
       transform: translateX(-50%); width: min(320px, 55vw);
@@ -54,7 +52,7 @@
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
 
-  <!-- Shows a message if the map libraries didn't load -->
+
   <script>
     if (typeof L === 'undefined' || !L.esri) {
       document.body.insertAdjacentHTML('afterbegin',
@@ -66,7 +64,7 @@
   </script>
 
   <script>
-    // ---------- Settings ----------
+  
     let TYPE_FIELD = 'Building_Type';
     const NAME_FIELD = null;      // e.g. 'Building_Name'. Leave null to auto-detect.
     const LABEL_MIN_ZOOM = 17;    // labels show at this zoom or closer
@@ -80,7 +78,7 @@
       attribution: 'Tiles &copy; Esri', maxZoom: 19
     });
 
-    // ---------- Color by chosen field ----------
+   
     const palette = ['#e41a1c', '#377eb8', '#4daf4a', '#984ea3', '#ff7f00',
                      '#a65628', '#f781bf', '#999999', '#17becf', '#bcbd22'];
     let typeColors = {};
@@ -104,7 +102,7 @@
       return f ? p[f] : null;
     }
 
-    // ---------- Buildings layer (with name labels) ----------
+   
     const layer = L.esri.featureLayer({
       url: 'https://services2.arcgis.com/sJvSsHKKEOKRemAr/arcgis/rest/services/MaincampusBuildings/FeatureServer/1',
       style: styleFn,
@@ -126,7 +124,7 @@
     map.on('zoomend', toggleLabels);
     toggleLabels();
 
-    // ---------- Legend ----------
+
     const legend = L.control({ position: 'bottomright' });
     legend.onAdd = () => L.DomUtil.create('div', 'legend');
     legend.addTo(map);
@@ -139,7 +137,7 @@
         .join('');
     }
 
-    // ---------- Field picker ----------
+  
     const picker = L.control({ position: 'topright' });
     picker.onAdd = () => {
       const d = L.DomUtil.create('div', 'fieldpick');
@@ -175,7 +173,6 @@
       layer.setStyle(styleFn);
     }
 
-    // ---------- Shared helpers ----------
     let userLatLng = null;
 
     function walkUrl(dest) {
@@ -190,7 +187,7 @@
       return `<br>About ${m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km'} away (straight line)`;
     }
 
-    // ---------- Building popups ----------
+
     layer.bindPopup(l => {
       const p = l.feature.properties;
       const center = L.geoJSON(l.feature).getBounds().getCenter();
@@ -205,7 +202,7 @@
 
     L.control.layers({ Topo: topo, Imagery: imagery }, { Buildings: layer }).addTo(map);
 
-    // ---------- GPS ----------
+ 
     let dot, accuracyCircle, tracking = false, firstFix = true;
 
     map.on('locationfound', e => {
@@ -231,7 +228,6 @@
       locateBtn.classList.remove('active');
     });
 
-    // ---------- Buttons (Find me + Drop pin) ----------
     let pinMode = false, pin = null;
 
     const Buttons = L.Control.extend({
@@ -274,7 +270,7 @@
     const buttons = new Buttons().addTo(map).getContainer();
     const locateBtn = buttons._locate, dropBtn = buttons._drop;
 
-    // ---------- Pin placement ----------
+   
     function pinPopup() {
       const ll = pin.getLatLng();
       return `<b>Selected location</b>${distanceText(ll)}<br><br>
@@ -296,7 +292,7 @@
       map.getContainer().style.cursor = '';
     });
 
-    // ---------- Building search (wrapped so it can't break the map) ----------
+
     try {
       const buildingIndex = [];   // { name, id, bounds }
 
@@ -322,7 +318,7 @@
           if (lyr) { lyr.openPopup(); return true; }
           return false;
         };
-        // The building may not be drawn yet after the map moves, so wait for it to load
+
         if (!tryOpen()) {
           layer.once('load', tryOpen);
           setTimeout(() => { if (!tryOpen()) console.log('Could not open popup for', item.name); }, 1500);
