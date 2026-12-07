@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Main Campus Buildings</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <style>
+    html, body, #map { height: 100%; margin: 0; }
+    .btn, .legend, .fieldpick {
+      background: #fff; padding: 8px 12px; border-radius: 4px;
+      box-shadow: 0 1px 5px rgba(0,0,0,.4); font: 14px sans-serif;
+    }
+    .btn { cursor: pointer; margin-bottom: 6px; }
+    .btn.active { background: #1a73e8; color: #fff; }
+    .legend div { margin: 3px 0; }
+    .legend span {
+      display: inline-block; width: 14px; height: 14px;
+      margin-right: 6px; vertical-align: middle; border: 1px solid #555;
+    }
+    .fieldpick select { font-size: 14px; max-width: 160px; }
+
+    /* Building name labels */
+    .bldg-label {
+      background: transparent; border: 0; box-shadow: none;
+      font: bold 11px sans-serif; color: #111; text-align: center;
+      text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+    }
+    .bldg-label::before { display: none; }
+    .hide-labels .bldg-label { display: none; }
+
+    /* Search box */
+    #search {
+      position: absolute; z-index: 1000; top: 10px; left: 50%;
+      transform: translateX(-50%); width: min(320px, 55vw);
+    }
+    #search input {
+      width: 100%; box-sizing: border-box; padding: 9px 12px;
+      font: 14px sans-serif; border: 0; border-radius: 4px;
+      box-shadow: 0 1px 5px rgba(0,0,0,.4);
+    }
+    #search small { display: block; margin-top: 4px; font: 12px sans-serif; color: #b30000; }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div id="search">
+    <input id="searchBox" list="bldgList" placeholder="🔍 Search buildings…" autocomplete="off">
+    <datalist id="bldgList"></datalist>
+    <small id="searchMsg"></small>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/esri-leaflet@3.0.12/dist/esri-leaflet.js"></script>
+
+  <!-- Shows a message if the map libraries didn't load -->
+  <script>
+    if (typeof L === 'undefined' || !L.esri) {
+      document.body.insertAdjacentHTML('afterbegin',
+        '<div style="position:absolute;z-index:2000;top:60px;left:10px;right:10px;' +
+        'background:#fff3cd;padding:10px;font:14px sans-serif;border-radius:4px">' +
+        'The map libraries (Leaflet / Esri Leaflet) did not load. Check your internet ' +
+        'connection, or whether your network blocks unpkg.com.</div>');
+    }
+  </script>
+
+  <script>
+    // ---------- Settings ----------
+    let TYPE_FIELD = 'Building_Type';
+    const NAME_FIELD = null;      // e.g. 'Building_Name'. Leave null to auto-detect.
+    const LABEL_MIN_ZOOM = 17;    // labels show at this zoom or closer
+
+    const map = L.map('map').setView([35.61, -77.37], 15);
+
+    const topo = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri', maxZoom: 19
+    }).addTo(map);
+    const imagery = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri', maxZoom: 19
+    });
+
+    // ---------- Color by chosen field ----------
+    const palette = ['#e41a1c', '#377eb8', '#4daf4a', '#984ea3', '#ff7f00',
+                     '#a65628', '#f781bf', '#999999', '#17becf', '#bcbd22'];
+    let typeColors = {};
+
+    function colorFor(value) {
+      const key = (value === null || value === undefined || value === '') ? 'Unknown' : String(value);
+      if (!typeColors[key]) {
+        typeColors[key] = palette[Object.keys(typeColors).length % palette.length];
+        updateLegend();
+      }
+      return typeColors[key];
+    }
+
+    function styleFn(feature) {
+      const v = TYPE_FIELD ? feature.properties[TYPE_FIELD] : null;
+      return { color: '#333', weight: 1.5, fillColor: TYPE_FIELD ? colorFor(v) : '#ff6666', fillOpacity: 0.6 };
+    }
+
+    function getName(p) {
+      const f = NAME_FIELD || Object.keys(p).find(k => /name/i.test(k));
+      return f ? p[f] : null;
+    }
+
+    // ---------- Buildings layer (with name labels) ----------
+    const layer = L.esri.featureLayer({
+      url: 'https://services2.arcgis.com/sJvSsHKKEOKRemAr/arcgis/rest/services/MaincampusBuildings/FeatureServer/1',
+      style: styleFn,
+      onEachFeature: (feature, lyr) => {
+        const name = getName(feature.properties);
+        if (name) {
+          lyr.bindTooltip(String(name), {
+            permanent: true,
+            direction: 'center',
+            className: 'bldg-label'
+          });
+        }
+      }
+    }).addTo(map);
+
+    function toggleLabels() {
+      map.getContainer().classList.toggle('hide-labels', map.getZoom() < LABEL_MIN_ZOOM);
+    }
+    map.on('zoomend', toggleLabels);
+    toggleLabels();
+
+    // ---------- Legend ----------
+    const legend = L.control({ position: 'bottomright' });
+    legend.onAdd = () => L.DomUtil.create('div', 'legend');
+    legend.addTo(map);
+
+    function updateLegend() {
+      const el = legend.getContainer();
+      if (!el) return;
+      el.innerHTML = `<b>${TYPE_FIELD || 'Building'}</b>` + Object.entries(typeColors)
+        .map(([t, c]) => `<div><span style="background:${c}"></span>${t}</div>`)
+        .join('');
+    }
+
+    // ---------- Field picker ----------
+    const picker = L.control({ position: 'topright' });
+    picker.onAdd = () => {
+      const d = L.DomUtil.create('div', 'fieldpick');
+      d.innerHTML = 'Color by:<br><select id="fieldSelect"><option>Loading…</option></select>';
+      L.DomEvent.disableClickPropagation(d);
+      return d;
+    };
+    picker.addTo(map);
+
+    layer.once('load', () => {
+      const keys = new Set();
+      layer.eachFeature(l => Object.keys(l.feature.properties).forEach(k => keys.add(k)));
+      const fields = [...keys];
+      console.log('Fields in this layer:', fields);
+
+      const select = document.getElementById('fieldSelect');
+      select.innerHTML = fields.map(f => `<option value="${f}">${f}</option>`).join('');
+
+      const preferred = fields.includes('Building_Type') ? 'Building_Type' : fields[0];
+      select.value = preferred;
+      applyField(preferred);
+      select.onchange = () => applyField(select.value);
+
+      layer.query().bounds((err, bounds) => {
+        if (!err && bounds) map.fitBounds(bounds);
+      });
+    });
+
+    function applyField(field) {
+      TYPE_FIELD = field;
+      typeColors = {};
+      updateLegend();
+      layer.setStyle(styleFn);
+    }
+
+    // ---------- Shared helpers ----------
+    let userLatLng = null;
+
+    function walkUrl(dest) {
+      let url = `https://www.google.com/maps/dir/?api=1&destination=${dest.lat},${dest.lng}&travelmode=walking`;
+      if (userLatLng) url += `&origin=${userLatLng.lat},${userLatLng.lng}`;
+      return url;
+    }
+
+    function distanceText(dest) {
+      if (!userLatLng) return '<br><i>Tap "Find me" to see distance and start from your location.</i>';
+      const m = map.distance(userLatLng, dest);
+      return `<br>About ${m < 1000 ? Math.round(m) + ' m' : (m / 1000).toFixed(1) + ' km'} away (straight line)`;
+    }
+
+    // ---------- Building popups ----------
+    layer.bindPopup(l => {
+      const p = l.feature.properties;
+      const center = L.geoJSON(l.feature).getBounds().getCenter();
+      const head = TYPE_FIELD && p[TYPE_FIELD] ? `<h3 style="margin:0 0 6px">${p[TYPE_FIELD]}</h3>` : '';
+      const fields = Object.entries(p)
+        .filter(([k, v]) => v !== null && v !== '' && k !== TYPE_FIELD)
+        .map(([k, v]) => `<b>${k}</b>: ${v}`)
+        .join('<br>');
+      return `${head}${fields}${distanceText(center)}<br><br>
+              <a href="${walkUrl(center)}" target="_blank" rel="noopener">Walk here (Google Maps)</a>`;
+    });
+
+    L.control.layers({ Topo: topo, Imagery: imagery }, { Buildings: layer }).addTo(map);
+
+    // ---------- GPS ----------
+    let dot, accuracyCircle, tracking = false, firstFix = true;
+
+    map.on('locationfound', e => {
+      userLatLng = e.latlng;
+      if (!dot) {
+        dot = L.circleMarker(e.latlng, {
+          radius: 8, color: '#fff', weight: 2, fillColor: '#1a73e8', fillOpacity: 1
+        }).addTo(map);
+        accuracyCircle = L.circle(e.latlng, {
+          radius: e.accuracy, color: '#1a73e8', weight: 1, fillOpacity: 0.1
+        }).addTo(map);
+      } else {
+        dot.setLatLng(e.latlng);
+        accuracyCircle.setLatLng(e.latlng).setRadius(e.accuracy);
+      }
+      if (firstFix) { map.fitBounds(accuracyCircle.getBounds()); firstFix = false; }
+    });
+
+    map.on('locationerror', e => {
+      alert('Could not get your location: ' + e.message);
+      tracking = false;
+      locateBtn.innerHTML = '📍 Find me';
+      locateBtn.classList.remove('active');
+    });
+
+    // ---------- Buttons (Find me + Drop pin) ----------
+    let pinMode = false, pin = null;
+
+    const Buttons = L.Control.extend({
+      options: { position: 'topleft' },
+      onAdd() {
+        const wrap = L.DomUtil.create('div');
+        L.DomEvent.disableClickPropagation(wrap);
+
+        const locate = L.DomUtil.create('div', 'btn', wrap);
+        locate.innerHTML = '📍 Find me';
+        locate.onclick = () => {
+          if (!tracking) {
+            firstFix = true;
+            map.locate({ watch: true, enableHighAccuracy: true });
+            locate.innerHTML = '⏹ Stop GPS';
+            locate.classList.add('active');
+          } else {
+            map.stopLocate();
+            if (dot) { map.removeLayer(dot); map.removeLayer(accuracyCircle); dot = accuracyCircle = null; }
+            userLatLng = null;
+            locate.innerHTML = '📍 Find me';
+            locate.classList.remove('active');
+          }
+          tracking = !tracking;
+        };
+
+        const drop = L.DomUtil.create('div', 'btn', wrap);
+        drop.innerHTML = '📌 Drop pin';
+        drop.onclick = () => {
+          pinMode = !pinMode;
+          drop.classList.toggle('active', pinMode);
+          drop.innerHTML = pinMode ? '📌 Tap the map…' : '📌 Drop pin';
+          map.getContainer().style.cursor = pinMode ? 'crosshair' : '';
+        };
+
+        wrap._locate = locate; wrap._drop = drop;
+        return wrap;
+      }
+    });
+    const buttons = new Buttons().addTo(map).getContainer();
+    const locateBtn = buttons._locate, dropBtn = buttons._drop;
+
+    // ---------- Pin placement ----------
+    function pinPopup() {
+      const ll = pin.getLatLng();
+      return `<b>Selected location</b>${distanceText(ll)}<br><br>
+              <a href="${walkUrl(ll)}" target="_blank" rel="noopener">Walk here (Google Maps)</a><br>
+              <small>Drag the pin to adjust it.</small><br>
+              <a href="#" onclick="removePin();return false;">Remove pin</a>`;
+    }
+
+    window.removePin = () => { if (pin) { map.removeLayer(pin); pin = null; } };
+
+    map.on('click', e => {
+      if (!pinMode) return;
+      removePin();
+      pin = L.marker(e.latlng, { draggable: true }).addTo(map);
+      pin.bindPopup(pinPopup).openPopup();
+      pinMode = false;
+      dropBtn.classList.remove('active');
+      dropBtn.innerHTML = '📌 Drop pin';
+      map.getContainer().style.cursor = '';
+    });
+
+    // ---------- Building search (wrapped so it can't break the map) ----------
+    try {
+      const buildingIndex = [];   // { name, id, bounds }
+
+      // Load every building from the service (not just the ones on screen)
+      layer.query().where('1=1').run((err, fc) => {
+        if (err || !fc) { console.log('Search index failed:', err); return; }
+
+        fc.features.forEach(f => {
+          const name = getName(f.properties);
+          if (name) buildingIndex.push({ name: String(name), id: f.id, bounds: L.geoJSON(f).getBounds() });
+        });
+
+        buildingIndex.sort((a, b) => a.name.localeCompare(b.name));
+        document.getElementById('bldgList').innerHTML =
+          buildingIndex.map(b => `<option value="${b.name.replace(/"/g, '&quot;')}">`).join('');
+      });
+
+      function openBuilding(item) {
+        map.fitBounds(item.bounds, { maxZoom: 19 });
+
+        const tryOpen = () => {
+          const lyr = layer.getFeature(item.id);
+          if (lyr) { lyr.openPopup(); return true; }
+          return false;
+        };
+        // The building may not be drawn yet after the map moves, so wait for it to load
+        if (!tryOpen()) {
+          layer.once('load', tryOpen);
+          setTimeout(() => { if (!tryOpen()) console.log('Could not open popup for', item.name); }, 1500);
+        }
+      }
+
+      function runSearch() {
+        const box = document.getElementById('searchBox');
+        const msg = document.getElementById('searchMsg');
+        const q = box.value.trim().toLowerCase();
+        msg.textContent = '';
+        if (!q) return;
+
+        const match = buildingIndex.find(b => b.name.toLowerCase() === q)
+                   || buildingIndex.find(b => b.name.toLowerCase().includes(q));
+        if (match) { box.value = match.name; openBuilding(match); box.blur(); }
+        else msg.textContent = 'No building found';
+      }
+
+      const searchBox = document.getElementById('searchBox');
+      searchBox.addEventListener('change', runSearch);
+      searchBox.addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
+      L.DomEvent.disableClickPropagation(document.getElementById('search'));
+    } catch (err) {
+      console.log('Search setup failed:', err);
+    }
+  </script>
+</body>
+</html>
